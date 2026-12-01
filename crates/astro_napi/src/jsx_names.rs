@@ -4,15 +4,16 @@
 //! which only holds for JSX identifiers. Astro tag and attribute names follow HTML rules
 //! and may contain `"`, `\` or control characters (`<a title="x"y">` has an attribute
 //! named `y"`), so those names are replaced with their JSON-escaped form. `JSON.parse`
-//! then yields the original name.
+//! then yields the original name. Component tag names (`<Foo\x>`) are `IdentifierReference`s
+//! serialized through the same field, so those are rewritten too.
 
 use oxc_allocator::Allocator;
-use oxc_ast::ast::{AstroRoot, JSXIdentifier};
+use oxc_ast::ast::{AstroRoot, IdentifierReference, JSXIdentifier};
 use oxc_ast_visit::VisitMut;
 use oxc_estree::{CompactTSSerializer, ESTree};
-use oxc_span::Atom;
+use oxc_span::{Atom, Ident};
 
-/// Rewrites every `JSXIdentifier` name in `root` that JSON cannot hold verbatim.
+/// Rewrites every `JSXIdentifier` and `IdentifierReference` name in `root` that JSON cannot hold verbatim.
 ///
 /// The rewritten AST is only fit for ESTree serialization.
 pub fn escape<'a>(root: &mut AstroRoot<'a>, allocator: &'a Allocator) {
@@ -27,6 +28,13 @@ impl<'a> VisitMut<'a> for EscapeJsxNames<'a> {
     fn visit_jsx_identifier(&mut self, it: &mut JSXIdentifier<'a>) {
         if let Some(escaped) = json_escaped(it.name.as_str()) {
             it.name = Atom::from(self.allocator.alloc_str(&escaped));
+        }
+    }
+
+    // JS-lexed names never need escaping; only JSX tag names like `<Foo\x>` reach here.
+    fn visit_identifier_reference(&mut self, it: &mut IdentifierReference<'a>) {
+        if let Some(escaped) = json_escaped(it.name.as_str()) {
+            it.name = Ident::from(self.allocator.alloc_str(&escaped));
         }
     }
 }
