@@ -33,6 +33,14 @@ describe('parse: attribute names that need JSON escaping', () => {
 		assert.deepEqual(attributeNames('<div q:w"e="1" />'), ['q:w"e']);
 	});
 
+	// Shorthand attributes are named after their expression's source text, as in the Go compiler.
+	it('names shorthand attributes after their source text', () => {
+		assert.deepEqual(attributeNames('<div {{ a: "x" }} />'), ['{ a: "x" }']);
+		assert.deepEqual(attributeNames('<div {"a"} />'), ['"a"']);
+		assert.deepEqual(attributeNames('<div {a\n+ b} />'), ['a\n+ b']);
+		assert.deepEqual(attributeNames('<div {\\u{61}} />'), ['\\u{61}']);
+	});
+
 	it('handles non-ASCII attribute names', () => {
 		assert.deepEqual(attributeNames('<div data-😀="😀" é="1">x</div>'), ['data-😀', 'é']);
 	});
@@ -52,5 +60,12 @@ describe('parse: component tag names that need JSON escaping', () => {
 		assert.equal(tagName('<Foo\\b />'), 'Foo\\b');
 		assert.equal(tagName('<Foo\\"a />'), 'Foo\\"a');
 		assert.equal(tagName('<A\\n.b />'), 'A\\n.b');
+	});
+
+	it('keeps backslashes in tag names inside expressions', () => {
+		const { ast } = parse('<div>{<B\\x />}</div>');
+		const div = ast.body.find((n: any) => n.type === 'JSXElement');
+		const inner = div.children.find((c: any) => c.type === 'JSXExpressionContainer').expression;
+		assert.equal(inner.openingElement.name.name, 'B\\x');
 	});
 });
