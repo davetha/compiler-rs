@@ -37,3 +37,20 @@ describe('parse: attribute names that need JSON escaping', () => {
 		assert.deepEqual(attributeNames('<div data-😀="😀" é="1">x</div>'), ['data-😀', 'é']);
 	});
 });
+
+function tagName(input: string): string {
+	const { ast } = parse(input);
+	const name = ast.body.find((n: any) => n.type === 'JSXElement').openingElement.name;
+	return name.type === 'JSXMemberExpression'
+		? `${name.object.name}.${name.property.name}`
+		: name.name;
+}
+
+describe('parse: component tag names that need JSON escaping', () => {
+	it('keeps backslashes in component and member tag names', () => {
+		assert.equal(tagName('<Foo\\x>x</Foo\\x>'), 'Foo\\x');
+		assert.equal(tagName('<Foo\\b />'), 'Foo\\b');
+		assert.equal(tagName('<Foo\\"a />'), 'Foo\\"a');
+		assert.equal(tagName('<A\\n.b />'), 'A\\n.b');
+	});
+});
