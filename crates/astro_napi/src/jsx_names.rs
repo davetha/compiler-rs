@@ -4,8 +4,13 @@
 //! which only holds for JSX identifiers. Astro tag and attribute names follow HTML rules
 //! and may contain `"`, `\` or control characters (`<a title="x"y">` has an attribute
 //! named `y"`), so those names are replaced with their JSON-escaped form. `JSON.parse`
-//! then yields the original name. Component tag names (`<Foo\x>`) are `IdentifierReference`s
-//! serialized through the same field, so those are rewritten too.
+//! then yields the original name. Component tag names (`<Foo\x>`) and shorthand attributes
+//! (`<div {\u{61}} />`) produce `IdentifierReference`s with raw source names, so those are
+//! rewritten too.
+//!
+//! This pass is a stopgap until the parser emits JSON-safe names itself; the upstream fix is
+//! withastro/oxc: drop `json_safe` on `JSXIdentifier.name`. Once a release with it is pinned,
+//! this module can be removed.
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{AstroRoot, IdentifierReference, JSXIdentifier};
@@ -26,26 +31,27 @@ struct EscapeJsxNames<'a> {
 
 impl<'a> VisitMut<'a> for EscapeJsxNames<'a> {
     fn visit_jsx_identifier(&mut self, it: &mut JSXIdentifier<'a>) {
-        if let Some(escaped) = json_escaped(it.name.as_str()) {
-            it.name = Atom::from(self.allocator.alloc_str(&escaped));
+        if let Some(escaped) = json_escaped(it.name.as_str(), self.allocator) {
+            it.name = Atom::from(escaped);
         }
     }
 
-    // JS-lexed names never need escaping; only JSX tag names like `<Foo\x>` reach here.
+    // JS-lexed names are already decoded; only raw source names reach here, from component
+    // tag names like `<Foo\x>` and shorthand attributes like `{\u{61}}`.
     fn visit_identifier_reference(&mut self, it: &mut IdentifierReference<'a>) {
-        if let Some(escaped) = json_escaped(it.name.as_str()) {
-            it.name = Ident::from(self.allocator.alloc_str(&escaped));
+        if let Some(escaped) = json_escaped(it.name.as_str(), self.allocator) {
+            it.name = Ident::from(escaped);
         }
     }
 }
 
 /// `s` as JSON string contents without the surrounding quotes, or `None` if it needs no escaping.
-fn json_escaped(s: &str) -> Option<String> {
+fn json_escaped<'a>(s: &str, allocator: &'a Allocator) -> Option<&'a str> {
     if !s.bytes().any(|b| b < 0x20 || b == b'"' || b == b'\\') {
         return None;
     }
     let mut serializer = CompactTSSerializer::new(false);
     s.serialize(&mut serializer);
     let quoted = serializer.into_string();
-    Some(quoted[1..quoted.len() - 1].to_string())
+    Some(allocator.alloc_str(&quoted[1..quoted.len() - 1]))
 }
