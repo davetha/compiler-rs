@@ -2,6 +2,7 @@
 
 mod ast_comments;
 mod error;
+mod jsx_names;
 
 #[cfg(all(
     feature = "allocator",
@@ -527,6 +528,8 @@ fn parse_astro_impl(source_text: &str) -> ParseResult {
             converter.convert_span(comment.span_mut());
         }
     }
+
+    jsx_names::escape(&mut ret.root, &allocator);
 
     // Serialize the AST to JSON using the ESTree serializer
     let mut serializer = CompactTSSerializer::new(false);
